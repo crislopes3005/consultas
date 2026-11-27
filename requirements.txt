@@ -1,6 +1,7 @@
 streamlit
 pandas
-plotly
-matplotlib
 openpyxl
+plotly
 wordcloud
+matplotlib
+python-docx
