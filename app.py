@@ -3,6 +3,13 @@ import pandas as pd
 import plotly.express as px
 from wordcloud import WordCloud, STOPWORDS
 import matplotlib.pyplot as plt
+from pathlib import Path
+
+from relatorio_docx import (
+    MESES, gerar_relatorio, imagem_pil, montar_contexto,
+    palavras_mais_frequentes, texto_consideracoes_padrao,
+    texto_introducao_padrao, texto_nuvem_padrao, periodo_extenso,
+)
 
 # =========================
 # CONFIG
@@ -356,3 +363,93 @@ fig, ax = plt.subplots()
 ax.imshow(wordcloud, interpolation='bilinear')
 ax.axis("off")
 st.pyplot(fig)
+
+# =========================
+# RELATÓRIO EM WORD
+# =========================
+st.divider()
+st.subheader("📄 Relatório final em Word")
+st.caption(
+    "Gera o relatório no modelo do Brasil Participativo com os dados do arquivo enviado. "
+    "Revise os textos abaixo antes de gerar."
+)
+
+data_ini = df_pordia['Date'].min()
+data_fim = df_pordia['Date'].max()
+
+with st.form("form_relatorio"):
+    c1, c2 = st.columns(2)
+    nome_processo = c1.text_input(
+        "Nome do processo",
+        placeholder="Ex.: Consulta Pública do Plano Trienal da Política Nacional..."
+    )
+    mes_ano = c2.text_input(
+        "Data de publicação (capa do expediente)",
+        value=f"{MESES[data_fim.month - 1].capitalize()} de {data_fim.year}"
+    )
+    c3, c4 = st.columns(2)
+    inicio = c3.date_input("Início do período", value=data_ini.date(), format="DD/MM/YYYY")
+    fim = c4.date_input("Fim do período", value=data_fim.date(), format="DD/MM/YYYY")
+    url_processo = st.text_input(
+        "Link da página do processo",
+        placeholder="https://brasilparticipativo.presidencia.gov.br/processes/..."
+    )
+
+    nome_ref = nome_processo.strip() or "Nome do processo"
+    per_ext = periodo_extenso(inicio, fim)
+
+    texto_intro = st.text_area(
+        "Introdução",
+        value=texto_introducao_padrao(nome_ref, per_ext),
+        height=180,
+        help="Separe os parágrafos com uma linha em branco."
+    )
+    palavras_top = palavras_mais_frequentes(texto, stopwords)
+    texto_analise_nuvem = st.text_area(
+        "Análise da nuvem de palavras",
+        value=texto_nuvem_padrao(palavras_top),
+        height=140,
+        help="Sugestão automática com as palavras mais frequentes. Edite à vontade."
+    )
+    texto_consid = st.text_area(
+        "Considerações finais",
+        value=texto_consideracoes_padrao(nome_ref),
+        height=300
+    )
+    gerar = st.form_submit_button("Gerar relatório")
+
+if gerar:
+    if not nome_processo.strip():
+        st.warning("Informe o nome do processo para gerar o relatório.")
+    else:
+        with st.spinner("Montando o relatório..."):
+            ctx = montar_contexto(
+                nome=nome_processo.strip(),
+                mes_ano=mes_ano.strip(),
+                url=url_processo.strip(),
+                df_comentarios_validos=df_comentarios_validos,
+                df_paragrafos=df_paragrafos,
+                df_pordia=df_pordia,
+                df_paisestado=df_paisestado,
+                df_dispositivo=df_dispositivo,
+                df_duracao=df_duracao,
+                imagem_nuvem=imagem_pil(wordcloud.to_image()),
+                texto_intro=texto_intro.strip(),
+                texto_nuvem=texto_analise_nuvem.strip(),
+                texto_consideracoes=texto_consid.strip(),
+                ini=inicio,
+                fim=fim,
+            )
+            st.session_state["relatorio_docx"] = gerar_relatorio(
+                Path(__file__).parent / "template_relatorio.docx", ctx
+            )
+            st.session_state["relatorio_nome"] = nome_processo.strip()
+
+if "relatorio_docx" in st.session_state:
+    st.success("Relatório pronto.")
+    st.download_button(
+        "⬇️ Baixar relatório em Word",
+        data=st.session_state["relatorio_docx"],
+        file_name="relatorio_final.docx",
+        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
