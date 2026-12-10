@@ -95,6 +95,32 @@ df_paragrafos['quantidade_comentarios'] = (
     df_paragrafos['quantidade_comentarios'].fillna(0).astype(int)
 )
 
+# Comentários por parágrafo, direto da aba comentarios (gráfico, tabela e relatório)
+def _encurtar(x, n=60):
+    if not isinstance(x, str):
+        return x
+    limpo = ' '.join(x.split())
+    return limpo[:n] + "..." if len(limpo) > n else limpo
+
+df_por_paragrafo = (
+    df_comentarios_validos
+    .groupby('id_paragrafo')
+    .agg(
+        descricao=('titulo_paragrafo', 'first'),
+        quantidade_comentarios=('id', 'count')
+    )
+    .reset_index()
+)
+df_por_paragrafo['descricao_curta'] = df_por_paragrafo['descricao'].apply(_encurtar)
+
+# Link do parágrafo (vem da aba paragrafos, se existir correspondência)
+df_por_paragrafo = df_por_paragrafo.merge(
+    df_paragrafos[['id_proposta', 'url_proposta']].drop_duplicates('id_proposta'),
+    left_on='id_paragrafo',
+    right_on='id_proposta',
+    how='left'
+).drop(columns='id_proposta')
+
 # Estados
 df_paisestado['Region'] = df_paisestado['Region'].str.title()
 
@@ -177,7 +203,7 @@ col3.metric("Mais de 5 contribuições", f"{pct_mais5:.0%}")
 st.subheader("Comentários por parágrafo")
 
 fig1 = px.bar(
-    df_paragrafos.sort_values('quantidade_comentarios').tail(10),
+    df_por_paragrafo.sort_values('quantidade_comentarios').tail(10),
     y="descricao_curta",
     x="quantidade_comentarios",
     orientation="h",
@@ -292,11 +318,11 @@ st.plotly_chart(fig5, use_container_width=True)
 # =========================
 st.subheader("Detalhamento dos parágrafos")
 
-df_tabela = df_paragrafos[['descricao_curta', 'quantidade_comentarios', 'url_proposta']].copy()
+df_tabela = df_por_paragrafo[['descricao_curta', 'quantidade_comentarios', 'url_proposta']].copy()
 df_tabela = df_tabela.sort_values('quantidade_comentarios', ascending=False).head(20)
 
 df_tabela['🔗'] = df_tabela['url_proposta'].apply(
-    lambda x: f'<a href="{x}" target="_blank">🔗</a>'
+    lambda x: f'<a href="{x}" target="_blank">🔗</a>' if isinstance(x, str) else ''
 )
 
 st.markdown(
@@ -428,7 +454,7 @@ if gerar:
                 mes_ano=mes_ano.strip(),
                 url=url_processo.strip(),
                 df_comentarios_validos=df_comentarios_validos,
-                df_paragrafos=df_paragrafos,
+                df_paragrafos=df_por_paragrafo,
                 df_pordia=df_pordia,
                 df_paisestado=df_paisestado,
                 df_dispositivo=df_dispositivo,
